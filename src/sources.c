@@ -49,6 +49,7 @@ typedef struct {
     bool     stop;
     pthread_t thread;
     bool     running;
+    bool     connected;
 } slot_t;
 
 struct cd_sources {
@@ -64,6 +65,8 @@ struct cd_sources {
     int  sensor_fd;
     int  bms_fd;
     uint32_t bms_interval_ms;
+
+    cd_sources_config* config;
 
     /* Demo state, only touched by the snapshot caller when no sensor hardware
        is present, so it needs no lock. */
@@ -131,11 +134,13 @@ static void *sensor_thread(void *arg)
     #if RECORDING
     const char *folder = "records";
 
+    // Create a folder
     if (mkdir(folder, 0755) == -1 && errno != EEXIST) {
         perror("mkdir");
         return NULL;
     }
 
+    // Open folder
     DIR *dir = opendir(folder);
     if (!dir) {
         perror("opendir");
@@ -200,13 +205,17 @@ static void *sensor_thread(void *arg)
 
     sh_parser_init(&parser);
 
+    // Run until the program is told to stop
     while (!slot_stopping(&s->sensors)) {
         /* Blocking, which is the point of being on a thread. */
         sh_status_t st = sh_serial_read_packet(s->sensor_fd, &parser, &packet);
 
         if (st == SH_E_INTERRUPTED) continue;
         if (st != SH_OK) {
-            if (st == SH_E_CLOSED || st == SH_E_IO) break;
+            if (st == SH_E_CLOSED || st == SH_E_IO) {
+                // If there is an IO error (disconnect) keep attempting to reconnect
+                s->sensor_fd = sh_serial_open(s->config ? s->config->sensor_device : SH_DEFAULT_PORT_BY_ID);
+            };
             continue;
         }
         #if RECORDING
@@ -271,6 +280,7 @@ static void *sensor_thread(void *arg)
             perror("fclose");
         }
     #endif
+    
     return NULL;
 }
 #endif /* CD_HAVE_SENSORHUB */
@@ -380,9 +390,10 @@ cd_sources *cd_sources_start(const cd_sources_config *config)
     s->demo.engine_on_valid = true;
     s->demo.engine_armed = true;
     s->demo.engine_armed_valid = true;
+    s->config = config;
 
 #ifdef CD_HAVE_SENSORHUB
-    s->sensor_fd = sh_serial_open(config ? config->sensor_device : NULL);
+    s->sensor_fd = sh_serial_open(config ? config->sensor_device : SH_DEFAULT_PORT_BY_ID);
     if (s->sensor_fd >= 0) {
         s->sensors.running =
             pthread_create(&s->sensors.thread, NULL, sensor_thread, s) == 0;

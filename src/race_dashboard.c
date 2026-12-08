@@ -136,6 +136,7 @@ typedef struct {
     lv_obj_t * bat_percent_value;
     lv_obj_t * armed;
     lv_obj_t * running;
+    lv_obj_t * disconnected;
     lv_obj_t * wind;
     lv_obj_t * wind_arrow;
     lv_obj_t * relative;
@@ -703,6 +704,7 @@ void race_dashboard_create(lv_obj_t * parent)
     dash.root = parent;
     lv_obj_set_size(parent, SCREEN_W, SCREEN_H);
 
+    // Display Logo at Startup (Not needed, wanted)
     lv_obj_set_style_bg_color(parent, lv_color_hex(0xFFFFFF), 0);
     lv_obj_t* image = lv_image_create(parent);
     lv_image_set_src(image, &HEEV);
@@ -717,6 +719,7 @@ void race_dashboard_create(lv_obj_t * parent)
     lv_obj_set_style_transform_width(label, 120, 0);
     lv_obj_set_style_transform_height(label, 120, 0);
 
+    // Wait 2 seconds to show Logo
     lv_timer_handler();
     lv_sleep_ms(2000);
     lv_obj_delete(image);
@@ -812,8 +815,7 @@ void race_dashboard_create(lv_obj_t * parent)
         }
     }
 
-    /* The same two wings again, but solid.  These stand in for the ticks
-       while the countdown is telling the driver to act, then hide again. */
+    // Solid Wings
     static const int32_t ring_span[2][2] = { { 135, 225 }, { 315, 45 } };
     for(uint8_t i = 0; i < 2; i++) {
         dash.ring[i] = lv_arc_create(speed_box);
@@ -855,6 +857,10 @@ void race_dashboard_create(lv_obj_t * parent)
 
     dash.relative = make_label(right, "", lv_color_hex(C_TEXT), FONT_TEXT);
     lv_obj_set_hidden(dash.relative, true);
+
+    dash.disconnected = make_label(parent, "Disconnected", lv_color_hex(C_TEXT), FONT_BIG);
+    lv_obj_set_pos(dash.disconnected, 350, 400);
+    lv_obj_set_hidden(dash.disconnected, true);
 
     lv_obj_t * wind_units = make_label(right, "MPH", lv_color_hex(C_TEXT), FONT_TEXT);
     lv_obj_align(wind_units, LV_ALIGN_BOTTOM_MID, 0, SC(-17));
@@ -910,6 +916,8 @@ void race_dashboard_set_telemetry(const race_telemetry_t * t)
 
     set_status(dash.armed, t->engine_armed, t->engine_armed_valid);
     set_status(dash.running, t->engine_on, t->engine_on_valid);
+
+    lv_obj_set_hidden(dash.disconnected, t->sensors_valid);
 
     /* An unreported engine counts as coasting, matching the browser build. */
     segment_type_t status = (t->engine_on_valid && t->engine_on) ? SEG_BURN : SEG_COAST;
